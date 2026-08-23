@@ -662,7 +662,7 @@ export default function RobloxBanSurveyPage() {
               What do you think about
               a possible Roblox ban?
               <span className="mx-auto mt-3 block max-w-2xl text-lg font-medium leading-7 text-blue-200 sm:text-xl">
-                English, Tagalog, or
+                English, Filipino, or
                 Taglish answers are
                 welcome.
               </span>
