@@ -1,17 +1,36 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { signOut } from "firebase/auth";
-import { auth } from "@/lib/firebase";
-import { useAuthUser } from "@/lib/useAuthUser";
-import { setPresenceOffline } from "@/lib/usePresence";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+import {
+  useRouter,
+} from "next/navigation";
+
+import {
+  signOut,
+} from "firebase/auth";
+
+import {
+  auth,
+} from "@/lib/firebase";
+
+import {
+  useAuthUser,
+} from "@/lib/useAuthUser";
+
+import {
+  setPresenceOffline,
+} from "@/lib/usePresence";
+
 import AdminSidebar from "@/components/admin/AdminSidebar";
 
 type ReviewStatus =
-  | "new"
   | "valid"
-  | "needs_review"
   | "excluded";
 
 type TallyRow = {
@@ -23,32 +42,19 @@ type SurveyResponse = {
   id: string;
 
   name: string;
-  robloxAlias: string;
-  contactInfo: string;
-  contactPermission: boolean;
-  creditPreference: string;
 
-  robloxExperience: string[];
-  robloxExperienceOther: string;
+  connectionFingerprint: string;
+  connectionAllowedResponses: number;
+  connectionSubmittedResponses: number;
 
-  childSafetyRisks: string[];
-  childSafetyRisksOther: string;
-  riskPatternNotes: string;
+  robloxConnection: string;
+  robloxConnectionOther: string;
 
-  creatorActions: string[];
-  creatorActionsOther: string;
+  banPosition: string;
+  mainReason: string;
 
-  robloxResponsibilities: string[];
-  robloxResponsibilitiesOther: string;
-
-  hasSafetyLoophole: string;
-  safetyLoopholeDetails: string;
-  safetyImprovementIdea: string;
-
-  practicalSolution: string;
-  additionalInsight: string;
-
-  publicationConsent: boolean;
+  robloxNeedsMoreSafety: string;
+  safetyImprovement: string;
 
   reviewStatus: ReviewStatus;
   reviewNote: string;
@@ -57,9 +63,6 @@ type SurveyResponse = {
   reviewedByName: string;
   reviewedAt: string | null;
 
-  suspicious: boolean;
-  suspiciousReasons: string[];
-  submissionCountFromIp24Hours: number;
   formCompletionTimeMs: number;
 
   createdAt: string | null;
@@ -71,608 +74,1499 @@ type SurveyResponse = {
 type SurveySummary = {
   statusCounts: {
     total: number;
-    new: number;
     valid: number;
-    needsReview: number;
     excluded: number;
-    suspicious: number;
   };
 
   tallies: {
-    robloxExperience: TallyRow[];
-    childSafetyRisks: TallyRow[];
-    creatorActions: TallyRow[];
-    robloxResponsibilities: TallyRow[];
-    safetyLoopholeAnswers: TallyRow[];
+    robloxConnection: TallyRow[];
+    banPosition: TallyRow[];
+    robloxNeedsMoreSafety: TallyRow[];
+    updatedAt?: string | null;
   };
 };
 
 type ApiResponse = {
   ok: boolean;
-  responses: SurveyResponse[];
-  summary: SurveySummary;
+  responses?: SurveyResponse[];
+  summary?: SurveySummary;
+  pollOpen?: boolean;
   error?: string;
 };
 
-type MainTab = "responses" | "findings";
+type MainTab =
+  | "live"
+  | "responses";
 
-const EXPERIENCE_LABELS: Record<string, string> = {
-  published_experience:
-    "Published or helped create a public Roblox experience",
-  programming: "Scripts or programs",
-  creative_assets:
-    "Creates maps, models, UI, art, animation, or audio",
-  game_design: "Designs gameplay or game systems",
-  moderation:
-    "Moderates or manages an experience or community",
-  learning: "Currently learning Roblox development",
-  player: "Mainly plays Roblox",
+const CONNECTION_LABELS: Record<
+  string,
+  string
+> = {
+  developer:
+    "Roblox developer",
+
+  player:
+    "Roblox player",
+
+  content_creator:
+    "Content creator",
+
+  parent_guardian:
+    "Parent or guardian",
+
+  educator:
+    "Educator",
+
+  other:
+    "Other",
 };
 
-const RISK_LABELS: Record<string, string> = {
-  adults_pretending_to_be_children:
-    "Adults or older users pretending to be children",
-  grooming: "Grooming or attempts to gain a child’s trust",
-  off_platform_contact:
-    "Attempts to move children to another platform",
-  bullying: "Bullying or harassment",
-  sexual_content: "Sexual or inappropriate content",
-  violent_content: "Violent or disturbing content",
-  scams: "Scams, account theft, or Robux manipulation",
-  personal_information:
-    "Children sharing personal information",
-  bypassed_protections:
-    "Age or account protections being bypassed",
-  parent_awareness:
-    "Parents not knowing how to use safety tools",
-  slow_serious_reports:
-    "Serious reports not being handled quickly enough",
-  real_world_threats:
-    "Threats involving possible real-world harm",
-  unsure: "Not sure",
+const BAN_LABELS: Record<
+  string,
+  string
+> = {
+  no_ban:
+    "Do not ban",
+
+  restrict:
+    "Restrict, not ban",
+
+  ban:
+    "Ban Roblox",
+
+  unsure:
+    "Unsure",
 };
 
-const CREATOR_ACTION_LABELS: Record<string, string> = {
-  accurate_labels:
-    "Label content and intended age groups honestly",
-  community_moderation:
-    "Moderate behavior within their own experiences or communities",
-  safe_social_design:
-    "Design social features with younger users in mind",
-  protect_personal_information:
-    "Avoid features encouraging personal-information sharing",
-  clear_reporting: "Make reporting instructions easy to find",
-  report_serious_concerns:
-    "Report suspected grooming or credible threats",
-  preserve_evidence:
-    "Preserve usernames, screenshots, links, and timestamps",
-  parent_information:
-    "Give parents clearer information about their experiences",
-  player_education:
-    "Educate players about suspicious or unsafe contact",
-  none: "None of these",
-  unsure: "Not sure",
-};
-
-const ROBLOX_RESPONSIBILITY_LABELS: Record<string, string> = {
-  age_identity_checks: "Age and identity checks",
-  platform_chat_controls:
-    "Platform-wide chat and communication controls",
-  detect_adults_pretending:
-    "Detecting adults who pretend to be children",
-  account_sharing:
-    "Detecting account sharing, selling, or borrowing",
-  repeat_offenders:
-    "Tracking repeat offenders across accounts or experiences",
-  platform_suspensions:
-    "Suspending or restricting accounts across Roblox",
-  experience_review:
-    "Reviewing and classifying public experiences",
-  evidence_preservation:
-    "Preserving platform records for investigations",
-  law_enforcement:
-    "Responding to valid law-enforcement requests",
-  serious_report_response:
-    "Acting more quickly on serious reports",
-  unsure: "Not sure",
-};
-
-const LOOPHOLE_LABELS: Record<string, string> = {
+const SAFETY_LABELS: Record<
+  string,
+  string
+> = {
   yes: "Yes",
   no: "No",
-  unsure: "Not sure",
+  unsure: "Unsure",
 };
 
-function formatDate(value: string | null) {
-  if (!value) return "—";
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) return "—";
-
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
-}
-
-function formatDuration(milliseconds: number) {
-  if (!milliseconds || milliseconds <= 0) return "—";
-
-  const seconds = Math.round(milliseconds / 1000);
-
-  if (seconds < 60) return `${seconds} sec`;
-
-  const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = seconds % 60;
-
-  if (!remainingSeconds) return `${minutes} min`;
-
-  return `${minutes} min ${remainingSeconds} sec`;
-}
-
-function getStatusLabel(status: ReviewStatus) {
-  switch (status) {
-    case "new":
-      return "New";
-    case "valid":
-      return "Valid";
-    case "needs_review":
-      return "Needs Review";
-    case "excluded":
-      return "Excluded";
-    default:
-      return status;
-  }
-}
-
-function getStatusClass(status: ReviewStatus) {
-  switch (status) {
-    case "valid":
-      return "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
-    case "needs_review":
-      return "border-amber-500/30 bg-amber-500/10 text-amber-300";
-    case "excluded":
-      return "border-red-500/30 bg-red-500/10 text-red-300";
-    case "new":
-    default:
-      return "border-blue-500/30 bg-blue-500/10 text-blue-300";
-  }
-}
-
-function mapValues(
-  values: string[],
-  labels: Record<string, string>
+function formatDate(
+  value: string | null
 ) {
-  return values.map((value) => labels[value] || value);
+  if (!value) {
+    return "—";
+  }
+
+  const date =
+    new Date(value);
+
+  if (
+    Number.isNaN(
+      date.getTime()
+    )
+  ) {
+    return "—";
+  }
+
+  return new Intl.DateTimeFormat(
+    "en-US",
+    {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }
+  ).format(date);
 }
 
-function StatCard({
-  label,
-  value,
-  note,
+function formatDuration(
+  milliseconds: number
+) {
+  if (
+    !milliseconds ||
+    milliseconds <= 0
+  ) {
+    return "—";
+  }
+
+  const seconds =
+    Math.round(
+      milliseconds /
+      1000
+    );
+
+  if (seconds < 60) {
+    return `${seconds} sec`;
+  }
+
+  const minutes =
+    Math.floor(
+      seconds / 60
+    );
+
+  const remainder =
+    seconds % 60;
+
+  return remainder
+    ? `${minutes} min ${remainder} sec`
+    : `${minutes} min`;
+}
+
+function getCount(
+  rows: TallyRow[],
+  value: string
+) {
+  return (
+    rows.find(
+      (row) =>
+        row.value ===
+        value
+    )?.count || 0
+  );
+}
+
+function VerticalPollChart({
+  rows,
 }: {
-  label: string;
-  value: number;
-  note?: string;
+  rows: TallyRow[];
 }) {
+  const total =
+    rows.reduce(
+      (sum, row) =>
+        sum +
+        row.count,
+      0
+    );
+
+  const values = [
+    "no_ban",
+    "restrict",
+    "ban",
+    "unsure",
+  ];
+
   return (
     <div
-      className="min-w-0 border border-zinc-800 bg-zinc-950/35 px-4 py-3.5 sm:p-5"
-      style={{ borderRadius: 8 }}
+      className="border border-zinc-800 bg-[#080d18] p-5 sm:p-7"
+      style={{
+        borderRadius: 12,
+      }}
     >
-      <div className="flex items-center justify-between gap-3 sm:block">
-        <p className="min-w-0 text-[10px] font-medium uppercase leading-4 tracking-[0.13em] text-zinc-500 sm:text-xs sm:tracking-[0.16em]">
-          {label}
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-300">
+            Current Community
+            Response
+          </p>
 
-        <p className="shrink-0 text-2xl font-semibold leading-none text-white sm:mt-3 sm:text-3xl">
-          {value.toLocaleString()}
-        </p>
+          <h2 className="mt-2 text-xl font-semibold text-white sm:text-2xl">
+            Possible total
+            Roblox ban
+          </h2>
+        </div>
+
+        <div className="text-right">
+          <p className="text-3xl font-semibold text-white">
+            {total.toLocaleString()}
+          </p>
+
+          <p className="mt-1 text-xs uppercase tracking-wide text-zinc-500">
+            counted responses
+          </p>
+        </div>
       </div>
 
-      {note ? (
-        <p className="mt-2 text-[11px] leading-4 text-zinc-500 sm:text-sm sm:leading-6">
-          {note}
-        </p>
-      ) : null}
+      <div className="mt-8 overflow-x-auto pb-2">
+        <div className="grid min-w-[620px] grid-cols-4 gap-5">
+          {values.map(
+            (value) => {
+              const count =
+                getCount(
+                  rows,
+                  value
+                );
+
+              const percentage =
+                total > 0
+                  ? (count /
+                    total) *
+                  100
+                  : 0;
+
+              return (
+                <div
+                  key={value}
+                  className="flex min-w-0 flex-col"
+                >
+                  <div className="mb-3 text-center">
+                    <p className="text-2xl font-bold text-white sm:text-3xl">
+                      {percentage.toFixed(
+                        total
+                          ? 1
+                          : 0
+                      )}
+                      %
+                    </p>
+
+                    <p className="mt-1 text-xs text-zinc-500">
+                      {count.toLocaleString()}{" "}
+                      {count === 1
+                        ? "response"
+                        : "responses"}
+                    </p>
+                  </div>
+
+                  <div className="relative flex h-[320px] items-end overflow-hidden border border-zinc-800 bg-zinc-950/65">
+                    <div className="absolute inset-x-0 bottom-1/4 border-t border-dashed border-zinc-800" />
+                    <div className="absolute inset-x-0 bottom-2/4 border-t border-dashed border-zinc-800" />
+                    <div className="absolute inset-x-0 bottom-3/4 border-t border-dashed border-zinc-800" />
+
+                    <div
+                      className="relative z-10 mx-auto w-[42%] max-w-[54px] bg-[linear-gradient(180deg,rgba(96,165,250,1)_0%,rgba(37,99,235,0.78)_100%)] shadow-[0_0_24px_rgba(59,130,246,0.20)] transition-[height] duration-700 ease-out"
+                      style={{
+                        height:
+                          total >
+                            0
+                            ? `${Math.max(
+                              percentage,
+                              count >
+                                0
+                                ? 2
+                                : 0
+                            )}%`
+                            : "0%",
+
+                        borderRadius:
+                          "6px 6px 0 0",
+                      }}
+                    />
+                  </div>
+
+                  <div className="mt-4 min-h-[52px] text-center">
+                    <p className="text-sm font-semibold leading-5 text-white">
+                      {
+                        BAN_LABELS[
+                        value
+                        ]
+                      }
+                    </p>
+
+                    {value ===
+                      "restrict" ? (
+                      <p className="mt-1 text-xs leading-4 text-zinc-500">
+                        Stricter
+                        measures
+                        instead
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            }
+          )}
+        </div>
+      </div>
     </div>
   );
 }
 
-function TallyList({
-  title,
+function SafetyChart({
   rows,
-  labels,
-  emptyText,
-  note,
 }: {
-  title: string;
   rows: TallyRow[];
-  labels: Record<string, string>;
-  emptyText: string;
-  note?: string;
 }) {
-  const maximum = Math.max(...rows.map((row) => row.count), 1);
+  const yesCount =
+    getCount(rows, "yes");
+
+  const noCount =
+    getCount(rows, "no");
+
+  const unsureCount =
+    getCount(rows, "unsure");
+
+  const total =
+    yesCount +
+    noCount +
+    unsureCount;
+
+  const yesPercentage =
+    total > 0
+      ? (yesCount / total) * 100
+      : 0;
+
+  const noPercentage =
+    total > 0
+      ? (noCount / total) * 100
+      : 0;
+
+  const unsurePercentage =
+    total > 0
+      ? (unsureCount / total) * 100
+      : 0;
+
+  const yesEnd =
+    yesPercentage;
+
+  const noEnd =
+    yesPercentage +
+    noPercentage;
 
   return (
     <div
-      className="border border-zinc-800 bg-zinc-950/25 p-5"
-      style={{ borderRadius: 8 }}
+      className="border border-zinc-800 bg-zinc-950/30 p-5 sm:p-6"
+      style={{
+        borderRadius: 10,
+      }}
     >
       <h2 className="text-base font-semibold text-white">
-        {title}
+        Should Roblox do more to improve safety?
       </h2>
 
-      {note ? (
-        <p className="mt-1 text-xs leading-5 text-zinc-500">
-          {note}
-        </p>
-      ) : null}
+      <div className="mt-7 grid items-center gap-8 sm:grid-cols-[220px_minmax(0,1fr)]">
+        <div className="flex justify-center">
+          <div
+            className="relative h-[200px] w-[200px] rounded-full shadow-[0_0_30px_rgba(59,130,246,0.10)] transition-all duration-700"
+            style={{
+              background:
+                total > 0
+                  ? `conic-gradient(
+                      rgb(59 130 246) 0% ${yesEnd}%,
+                      rgb(99 102 241) ${yesEnd}% ${noEnd}%,
+                      rgb(82 82 91) ${noEnd}% 100%
+                    )`
+                  : "rgb(39 39 42)",
+            }}
+          >
+            <div className="absolute inset-[26%] flex flex-col items-center justify-center rounded-full bg-[#101116] shadow-[inset_0_0_20px_rgba(0,0,0,0.35)]">
+              <span className="text-3xl font-semibold text-white">
+                {total.toLocaleString()}
+              </span>
+
+              <span className="mt-1 text-[10px] font-medium uppercase tracking-[0.14em] text-zinc-500">
+                Responses
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <span className="h-3.5 w-3.5 rounded-full bg-blue-500" />
+
+              <span className="text-sm font-semibold text-zinc-200">
+                Yes
+              </span>
+            </div>
+
+            <div className="text-right">
+              <span className="text-lg font-semibold text-white">
+                {yesPercentage.toFixed(
+                  total ? 1 : 0
+                )}
+                %
+              </span>
+
+              <span className="ml-2 text-xs text-zinc-500">
+                {yesCount}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <span className="h-3.5 w-3.5 rounded-full bg-indigo-500" />
+
+              <span className="text-sm font-semibold text-zinc-200">
+                No
+              </span>
+            </div>
+
+            <div className="text-right">
+              <span className="text-lg font-semibold text-white">
+                {noPercentage.toFixed(
+                  total ? 1 : 0
+                )}
+                %
+              </span>
+
+              <span className="ml-2 text-xs text-zinc-500">
+                {noCount}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <span className="h-3.5 w-3.5 rounded-full bg-zinc-600" />
+
+              <span className="text-sm font-semibold text-zinc-200">
+                Unsure
+              </span>
+            </div>
+
+            <div className="text-right">
+              <span className="text-lg font-semibold text-white">
+                {unsurePercentage.toFixed(
+                  total ? 1 : 0
+                )}
+                %
+              </span>
+
+              <span className="ml-2 text-xs text-zinc-500">
+                {unsureCount}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConnectionBreakdown({
+  rows,
+}: {
+  rows: TallyRow[];
+}) {
+  const total =
+    rows.reduce(
+      (sum, row) =>
+        sum +
+        row.count,
+      0
+    );
+
+  return (
+    <div
+      className="border border-zinc-800 bg-zinc-950/30 p-5 sm:p-6"
+      style={{
+        borderRadius: 10,
+      }}
+    >
+      <h2 className="text-base font-semibold text-white">
+        Who is answering?
+      </h2>
 
       <div className="mt-5 space-y-4">
-        {rows.length === 0 ? (
-          <p className="text-sm text-zinc-500">{emptyText}</p>
+        {rows.length ===
+          0 ? (
+          <p className="text-sm text-zinc-500">
+            No responses yet.
+          </p>
         ) : (
-          rows.map((row) => {
-            const width = Math.max(
-              (row.count / maximum) * 100,
-              4
-            );
+          rows.map(
+            (row) => {
+              const percentage =
+                total >
+                  0
+                  ? (row.count /
+                    total) *
+                  100
+                  : 0;
 
-            return (
-              <div key={row.value}>
-                <div className="mb-2 flex items-start justify-between gap-4">
-                  <span className="text-sm leading-5 text-zinc-300">
-                    {labels[row.value] || row.value}
-                  </span>
-
-                  <span className="shrink-0 text-sm font-semibold text-white">
-                    {row.count.toLocaleString()}
-                  </span>
-                </div>
-
+              return (
                 <div
-                  className="h-2 overflow-hidden bg-zinc-900"
-                  style={{ borderRadius: 999 }}
+                  key={
+                    row.value
+                  }
                 >
-                  <div
-                    className="h-full bg-blue-500/70"
-                    style={{
-                      width: `${width}%`,
-                      borderRadius: 999,
-                    }}
-                  />
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <span className="text-sm font-semibold text-zinc-200">
+                      {CONNECTION_LABELS[
+                        row.value
+                      ] ||
+                        row.value}
+                    </span>
+
+                    <span className="text-sm font-semibold text-white">
+                      {
+                        row.count
+                      }
+                    </span>
+                  </div>
+
+                  <div className="h-4 overflow-hidden rounded-full bg-zinc-900/90 ring-1 ring-zinc-800">
+                    <div
+                      className="h-full rounded-full bg-cyan-500 shadow-[0_0_14px_rgba(6,182,212,0.30)] transition-[width] duration-700 ease-out"
+                      style={{
+                        width:
+                          `${percentage}%`,
+                      }}
+                    />
+                  </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            }
+          )
         )}
       </div>
     </div>
   );
 }
 
-function DetailSection({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="space-y-3">
-      <h3 className="text-sm font-semibold uppercase tracking-wide text-zinc-300">
-        {title}
-      </h3>
-
-      <div
-        className="border border-zinc-800 bg-zinc-950/35 p-4"
-        style={{ borderRadius: 8 }}
-      >
-        {children}
-      </div>
-    </section>
-  );
-}
-
-function DetailRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="border-b border-zinc-800 py-3 first:pt-0 last:border-b-0 last:pb-0">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-zinc-500">
-        {label}
-      </p>
-
-      <div className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-zinc-200">
-        {children || "—"}
-      </div>
-    </div>
-  );
-}
-
 export default function CommunitySurveyAdminPage() {
-  const router = useRouter();
-  const { user, authLoading } = useAuthUser();
+  const router =
+    useRouter();
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [activeTab, setActiveTab] =
-    useState<MainTab>("responses");
+  const {
+    user,
+    authLoading,
+  } = useAuthUser();
 
-  const [responses, setResponses] = useState<SurveyResponse[]>(
-    []
-  );
+  const [
+    sidebarOpen,
+    setSidebarOpen,
+  ] = useState(false);
 
-  const [summary, setSummary] =
-    useState<SurveySummary | null>(null);
+  const [
+    activeTab,
+    setActiveTab,
+  ] =
+    useState<MainTab>(
+      "live"
+    );
 
-  const [loading, setLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState("");
+  const [
+    presentationMode,
+    setPresentationMode,
+  ] = useState(false);
 
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] =
-    useState<ReviewStatus | "all">("all");
+  const [
+    responses,
+    setResponses,
+  ] =
+    useState<
+      SurveyResponse[]
+    >([]);
 
-  const [selectedResponse, setSelectedResponse] =
-    useState<SurveyResponse | null>(null);
+  const [
+    summary,
+    setSummary,
+  ] =
+    useState<
+      SurveySummary | null
+    >(null);
 
-  const [reviewStatus, setReviewStatus] =
-    useState<ReviewStatus>("new");
+  const [
+    loading,
+    setLoading,
+  ] = useState(true);
 
-  const [reviewNote, setReviewNote] = useState("");
-  const [savingReview, setSavingReview] = useState(false);
+  const [
+    loadingResponses,
+    setLoadingResponses,
+  ] = useState(false);
+
+  const [
+    errorMessage,
+    setErrorMessage,
+  ] = useState("");
+
+  const [
+    lastUpdated,
+    setLastUpdated,
+  ] =
+    useState<Date | null>(
+      null
+    );
+
+  const [
+    pollOpen,
+    setPollOpen,
+  ] = useState(true);
+
+  const [
+    changingPollState,
+    setChangingPollState,
+  ] = useState(false);
+
+  const [
+    selectedResponse,
+    setSelectedResponse,
+  ] =
+    useState<
+      SurveyResponse | null
+    >(null);
+
+  const [
+    reviewStatus,
+    setReviewStatus,
+  ] =
+    useState<ReviewStatus>(
+      "valid"
+    );
+
+  const [
+    reviewNote,
+    setReviewNote,
+  ] = useState("");
+
+  const [
+    savingReview,
+    setSavingReview,
+  ] = useState(false);
 
   const displayName =
     user?.displayName?.trim() ||
     (user?.email
-      ? user.email.split("@")[0]
+      ? user.email.split(
+        "@"
+      )[0]
       : "Unknown User");
 
   useEffect(() => {
-    if (!authLoading && !user) {
-      router.replace("/admin/login");
+    if (
+      !authLoading &&
+      !user
+    ) {
+      router.replace(
+        "/admin/login"
+      );
     }
-  }, [authLoading, user, router]);
+  }, [
+    authLoading,
+    user,
+    router,
+  ]);
 
-  useEffect(() => {
-    if (!user) return;
+  const loadStats =
+    useCallback(
+      async () => {
+        if (!user) {
+          return;
+        }
 
-    const currentUser = user;
-    let cancelled = false;
+        try {
+          const idToken =
+            await user.getIdToken();
 
-    async function loadSurvey() {
-      setLoading(true);
-      setErrorMessage("");
+          const response =
+            await fetch(
+              "/api/admin/community-survey?view=stats",
+              {
+                headers: {
+                  Authorization:
+                    `Bearer ${idToken}`,
+                },
 
-      try {
-        const idToken = await currentUser.getIdToken();
+                cache:
+                  "no-store",
+              }
+            );
 
-        const response = await fetch(
-          "/api/admin/community-survey",
-          {
-            headers: {
-              Authorization: `Bearer ${idToken}`,
-            },
+          const result =
+            (await response
+              .json()
+              .catch(
+                () => null
+              )) as
+            | ApiResponse
+            | null;
+
+          if (
+            !response.ok ||
+            !result?.ok ||
+            !result.summary
+          ) {
+            throw new Error(
+              result?.error ||
+              "Could not load survey statistics."
+            );
           }
-        );
 
-        const result =
-          (await response.json().catch(() => null)) as
-          | ApiResponse
-          | null;
-
-        if (!response.ok || !result?.ok) {
-          throw new Error(
-            result?.error ||
-            "Could not load community survey responses."
+          setSummary(
+            result.summary
           );
-        }
 
-        if (!cancelled) {
-          setResponses(result.responses || []);
-          setSummary(result.summary || null);
-        }
-      } catch (error) {
-        console.error(
-          "Community survey dashboard load error:",
-          error
-        );
+          if (
+            typeof result.pollOpen ===
+            "boolean"
+          ) {
+            setPollOpen(
+              result.pollOpen
+            );
+          }
 
-        if (!cancelled) {
+          setLastUpdated(
+            new Date()
+          );
+
           setErrorMessage(
-            error instanceof Error
+            ""
+          );
+        } catch (error) {
+          console.error(
+            "Survey stats load error:",
+            error
+          );
+
+          setErrorMessage(
+            error instanceof
+              Error
               ? error.message
-              : "Could not load community survey responses."
+              : "Could not load survey statistics."
           );
         }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
+      },
+      [user]
+    );
+
+  const loadResponses =
+    useCallback(
+      async () => {
+        if (!user) {
+          return;
         }
+
+        setLoadingResponses(
+          true
+        );
+
+        try {
+          const idToken =
+            await user.getIdToken();
+
+          const response =
+            await fetch(
+              "/api/admin/community-survey?view=responses",
+              {
+                headers: {
+                  Authorization:
+                    `Bearer ${idToken}`,
+                },
+
+                cache:
+                  "no-store",
+              }
+            );
+
+          const result =
+            (await response
+              .json()
+              .catch(
+                () => null
+              )) as
+            | ApiResponse
+            | null;
+
+          if (
+            !response.ok ||
+            !result?.ok
+          ) {
+            throw new Error(
+              result?.error ||
+              "Could not load survey responses."
+            );
+          }
+
+          setResponses(
+            result.responses ||
+            []
+          );
+
+          if (
+            result.summary
+          ) {
+            setSummary(
+              result.summary
+            );
+          }
+
+          if (
+            typeof result.pollOpen ===
+            "boolean"
+          ) {
+            setPollOpen(
+              result.pollOpen
+            );
+          }
+
+          setErrorMessage(
+            ""
+          );
+        } catch (error) {
+          console.error(
+            "Survey responses load error:",
+            error
+          );
+
+          setErrorMessage(
+            error instanceof
+              Error
+              ? error.message
+              : "Could not load survey responses."
+          );
+        } finally {
+          setLoadingResponses(
+            false
+          );
+        }
+      },
+      [user]
+    );
+
+  /*
+    Initial load is just the tiny
+    stats document.
+  */
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
+
+    let cancelled =
+      false;
+
+    async function initialLoad() {
+      setLoading(true);
+
+      await loadStats();
+
+      if (!cancelled) {
+        setLoading(false);
       }
     }
 
-    loadSurvey();
+    initialLoad();
 
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [
+    user,
+    loadStats,
+  ]);
 
-  const filteredResponses = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
-
-    return responses.filter((response) => {
-      const matchesStatus =
-        statusFilter === "all" ||
-        response.reviewStatus === statusFilter;
-
-      if (!matchesStatus) return false;
-
-      if (!normalizedSearch) return true;
-
-      const searchableText = [
-        response.displayIdentity,
-        response.name,
-        response.robloxAlias,
-        response.contactInfo,
-        response.robloxExperienceOther,
-        response.childSafetyRisksOther,
-        response.riskPatternNotes,
-        response.creatorActionsOther,
-        response.robloxResponsibilitiesOther,
-        response.safetyLoopholeDetails,
-        response.safetyImprovementIdea,
-        response.practicalSolution,
-        response.additionalInsight,
-      ]
-        .join(" ")
-        .toLowerCase();
-
-      return searchableText.includes(normalizedSearch);
-    });
-  }, [responses, search, statusFilter]);
-
-  async function handleSignOut() {
-    try {
-      await setPresenceOffline(user?.email);
-      await signOut(auth);
-      router.replace("/admin/login");
-    } catch (error) {
-      console.error("Sign out error:", error);
+  /*
+    Load individual responses only
+    when the Responses tab is opened.
+  */
+  useEffect(() => {
+    if (
+      !user ||
+      activeTab !==
+      "responses"
+    ) {
+      return;
     }
-  }
 
-  function openResponse(response: SurveyResponse) {
-    setSelectedResponse(response);
-    setReviewStatus(response.reviewStatus);
-    setReviewNote(response.reviewNote || "");
-  }
+    loadResponses();
+  }, [
+    user,
+    activeTab,
+    loadResponses,
+  ]);
 
-  function closeResponse() {
-    if (savingReview) return;
+  /*
+    Live polling:
+    - only Live Results or
+      Presentation Mode
+    - only while tab is visible
+    - one stats Firestore document
+      per refresh
+  */
+  useEffect(() => {
+    if (!user) {
+      return;
+    }
 
-    setSelectedResponse(null);
-    setReviewStatus("new");
-    setReviewNote("");
-  }
+    const shouldPoll =
+      presentationMode ||
+      activeTab ===
+      "live";
 
-  async function saveReview() {
-    if (!user || !selectedResponse || savingReview) return;
+    if (!shouldPoll) {
+      return;
+    }
 
-    setSavingReview(true);
-    setErrorMessage("");
+    let timer:
+      | number
+      | null = null;
 
-    try {
-      const idToken = await user.getIdToken();
+    function startPolling() {
+      if (
+        document.hidden
+      ) {
+        return;
+      }
 
-      const response = await fetch(
-        "/api/admin/community-survey",
-        {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({
-            responseId: selectedResponse.id,
-            reviewStatus,
-            reviewNote,
-          }),
-        }
-      );
+      loadStats();
 
-      const result = await response.json().catch(() => null);
-
-      if (!response.ok || !result?.ok) {
-        throw new Error(
-          result?.error ||
-          "Could not update this survey response."
+      if (
+        timer !== null
+      ) {
+        window.clearInterval(
+          timer
         );
       }
 
-      const updatedResponse =
-        result.response as SurveyResponse;
-
-      setResponses((current) =>
-        current.map((item) =>
-          item.id === updatedResponse.id
-            ? updatedResponse
-            : item
-        )
-      );
-
-      setSelectedResponse(updatedResponse);
-
-      /*
-        Refresh the full dataset so the Findings tab
-        immediately reflects newly Valid or Excluded responses.
-      */
-      const refreshedToken = await user.getIdToken();
-
-      const refreshedResponse = await fetch(
-        "/api/admin/community-survey",
-        {
-          headers: {
-            Authorization: `Bearer ${refreshedToken}`,
+      timer =
+        window.setInterval(
+          () => {
+            if (
+              !document.hidden
+            ) {
+              loadStats();
+            }
           },
-        }
-      );
+          4000
+        );
+    }
 
-      const refreshedResult =
-        (await refreshedResponse
-          .json()
-          .catch(() => null)) as ApiResponse | null;
+    function stopPolling() {
+      if (
+        timer !== null
+      ) {
+        window.clearInterval(
+          timer
+        );
 
-      if (refreshedResponse.ok && refreshedResult?.ok) {
-        setResponses(refreshedResult.responses || []);
-        setSummary(refreshedResult.summary || null);
-
-        const refreshedSelected =
-          refreshedResult.responses.find(
-            (item) => item.id === selectedResponse.id
-          );
-
-        if (refreshedSelected) {
-          setSelectedResponse(refreshedSelected);
-          setReviewStatus(
-            refreshedSelected.reviewStatus
-          );
-          setReviewNote(
-            refreshedSelected.reviewNote || ""
-          );
-        }
+        timer = null;
       }
+    }
+
+    function handleVisibilityChange() {
+      if (
+        document.hidden
+      ) {
+        stopPolling();
+      } else {
+        startPolling();
+      }
+    }
+
+    startPolling();
+
+    document.addEventListener(
+      "visibilitychange",
+      handleVisibilityChange
+    );
+
+    return () => {
+      stopPolling();
+
+      document.removeEventListener(
+        "visibilitychange",
+        handleVisibilityChange
+      );
+    };
+  }, [
+    user,
+    activeTab,
+    presentationMode,
+    loadStats,
+  ]);
+
+  useEffect(() => {
+    if (
+      !presentationMode
+    ) {
+      return;
+    }
+
+    function handleKeyDown(
+      event: KeyboardEvent
+    ) {
+      if (
+        event.key ===
+        "Escape"
+      ) {
+        setPresentationMode(
+          false
+        );
+      }
+    }
+
+    window.addEventListener(
+      "keydown",
+      handleKeyDown
+    );
+
+    return () =>
+      window.removeEventListener(
+        "keydown",
+        handleKeyDown
+      );
+  }, [
+    presentationMode,
+  ]);
+
+  const writtenResponses =
+    useMemo(
+      () =>
+        responses.filter(
+          (response) =>
+            response.reviewStatus !==
+            "excluded" &&
+            (
+              response.mainReason ||
+              response.safetyImprovement
+            )
+        ),
+      [responses]
+    );
+
+  async function togglePollState() {
+    if (
+      !user ||
+      changingPollState
+    ) {
+      return;
+    }
+
+    const nextOpen =
+      !pollOpen;
+
+    setChangingPollState(
+      true
+    );
+
+    setErrorMessage("");
+
+    try {
+      const idToken =
+        await user.getIdToken();
+
+      const response =
+        await fetch(
+          "/api/admin/community-survey",
+          {
+            method: "PATCH",
+
+            headers: {
+              "Content-Type":
+                "application/json",
+
+              Authorization:
+                `Bearer ${idToken}`,
+            },
+
+            body: JSON.stringify({
+              action:
+                "poll_state",
+
+              isOpen:
+                nextOpen,
+            }),
+          }
+        );
+
+      const result =
+        await response
+          .json()
+          .catch(() => null);
+
+      if (
+        !response.ok ||
+        !result?.ok
+      ) {
+        throw new Error(
+          result?.error ||
+          "Could not change the poll status."
+        );
+      }
+
+      setPollOpen(
+        result.pollOpen
+      );
     } catch (error) {
       console.error(
-        "Community survey review save error:",
+        "Poll status update error:",
         error
       );
 
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : "Could not update this survey response."
+          : "Could not change the poll status."
       );
     } finally {
-      setSavingReview(false);
+      setChangingPollState(
+        false
+      );
     }
   }
 
-  if (authLoading || !user) {
+  async function updateConnectionAllowance(
+    response: SurveyResponse,
+    allowedResponses: number
+  ) {
+    if (!user) {
+      return;
+    }
+
+    setErrorMessage("");
+
+    try {
+      const idToken =
+        await user.getIdToken();
+
+      const apiResponse =
+        await fetch(
+          "/api/admin/community-survey",
+          {
+            method: "PATCH",
+
+            headers: {
+              "Content-Type":
+                "application/json",
+
+              Authorization:
+                `Bearer ${idToken}`,
+            },
+
+            body: JSON.stringify({
+              action:
+                "connection_allowance",
+
+              connectionFingerprint:
+                response.connectionFingerprint,
+
+              allowedResponses,
+            }),
+          }
+        );
+
+      const result =
+        await apiResponse
+          .json()
+          .catch(() => null);
+
+      if (
+        !apiResponse.ok ||
+        !result?.ok
+      ) {
+        throw new Error(
+          result?.error ||
+          "Could not change the response allowance."
+        );
+      }
+
+      await loadResponses();
+    } catch (error) {
+      console.error(
+        "Connection allowance update error:",
+        error
+      );
+
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not change the response allowance."
+      );
+    }
+  }
+
+  async function handleSignOut() {
+    try {
+      await setPresenceOffline(
+        user?.email
+      );
+
+      await signOut(auth);
+
+      router.replace(
+        "/admin/login"
+      );
+    } catch (error) {
+      console.error(
+        "Sign out error:",
+        error
+      );
+    }
+  }
+
+  function openResponse(
+    response: SurveyResponse
+  ) {
+    setSelectedResponse(
+      response
+    );
+
+    setReviewStatus(
+      response.reviewStatus
+    );
+
+    setReviewNote(
+      response.reviewNote ||
+      ""
+    );
+  }
+
+  async function toggleResponseStatus(
+    response: SurveyResponse
+  ) {
+    if (!user) return;
+
+    const nextStatus: ReviewStatus =
+      response.reviewStatus === "valid"
+        ? "excluded"
+        : "valid";
+
+    try {
+      const idToken =
+        await user.getIdToken();
+
+      const apiResponse =
+        await fetch(
+          "/api/admin/community-survey",
+          {
+            method: "PATCH",
+
+            headers: {
+              "Content-Type":
+                "application/json",
+
+              Authorization:
+                `Bearer ${idToken}`,
+            },
+
+            body: JSON.stringify({
+              responseId:
+                response.id,
+
+              reviewStatus:
+                nextStatus,
+
+              reviewNote:
+                response.reviewNote ||
+                "",
+            }),
+          }
+        );
+
+      const result =
+        await apiResponse
+          .json()
+          .catch(() => null);
+
+      if (
+        !apiResponse.ok ||
+        !result?.ok
+      ) {
+        throw new Error(
+          result?.error ||
+          "Could not update this response."
+        );
+      }
+
+      setResponses((current) =>
+        current.map((item) =>
+          item.id ===
+            response.id
+            ? result.response
+            : item
+        )
+      );
+
+      await loadStats();
+    } catch (error) {
+      console.error(
+        "Survey status toggle error:",
+        error
+      );
+
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not update this response."
+      );
+    }
+  }
+
+  function closeResponse() {
+    if (
+      savingReview
+    ) {
+      return;
+    }
+
+    setSelectedResponse(
+      null
+    );
+
+    setReviewStatus(
+      "valid"
+    );
+
+    setReviewNote("");
+  }
+
+  async function saveReview() {
+    if (
+      !user ||
+      !selectedResponse ||
+      savingReview
+    ) {
+      return;
+    }
+
+    setSavingReview(true);
+
+    try {
+      const idToken =
+        await user.getIdToken();
+
+      const response =
+        await fetch(
+          "/api/admin/community-survey",
+          {
+            method: "PATCH",
+
+            headers: {
+              "Content-Type":
+                "application/json",
+
+              Authorization:
+                `Bearer ${idToken}`,
+            },
+
+            body: JSON.stringify({
+              responseId:
+                selectedResponse.id,
+
+              reviewStatus,
+
+              reviewNote,
+            }),
+          }
+        );
+
+      const result =
+        await response
+          .json()
+          .catch(() => null);
+
+      if (
+        !response.ok ||
+        !result?.ok
+      ) {
+        throw new Error(
+          result?.error ||
+          "Could not update this response."
+        );
+      }
+
+      setSelectedResponse(
+        result.response
+      );
+
+      await Promise.all([
+        loadStats(),
+        loadResponses(),
+      ]);
+    } catch (error) {
+      console.error(
+        "Survey review error:",
+        error
+      );
+
+      setErrorMessage(
+        error instanceof
+          Error
+          ? error.message
+          : "Could not update this response."
+      );
+    } finally {
+      setSavingReview(
+        false
+      );
+    }
+  }
+
+  if (
+    authLoading ||
+    !user
+  ) {
     return (
-      <main className="min-h-screen bg-zinc-950 text-white">
-        <div className="mx-auto max-w-7xl px-6 py-10">
-          <p className="text-sm text-zinc-400">
-            Loading community survey...
+      <main className="min-h-screen bg-zinc-950 p-8 text-white">
+        <p className="text-sm text-zinc-400">
+          Loading survey...
+        </p>
+      </main>
+    );
+  }
+
+  if (
+    presentationMode
+  ) {
+    return (
+      <main className="min-h-screen bg-[#050811] px-6 py-8 text-white sm:px-10 lg:px-14">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-7 flex flex-wrap items-start justify-between gap-5">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">
+                FRDA Discussions
+              </p>
+
+              <h1 className="mt-2 text-3xl font-semibold sm:text-4xl">
+                Roblox Ban
+                Community Survey
+              </h1>
+
+              <p className="mt-3 text-sm text-zinc-400">
+                Live community
+                responses
+              </p>
+            </div>
+
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2 text-sm text-emerald-300">
+                <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400" />
+                Live
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setPresentationMode(
+                    false
+                  )
+                }
+                className="cursor-pointer border border-zinc-700 bg-zinc-900 px-4 py-2 text-sm text-zinc-300 transition hover:bg-zinc-800"
+                style={{
+                  borderRadius: 7,
+                }}
+              >
+                Exit Presentation
+              </button>
+            </div>
+          </div>
+
+          <VerticalPollChart
+            rows={
+              summary?.tallies
+                .banPosition ||
+              []
+            }
+          />
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <SafetyChart
+              rows={
+                summary?.tallies
+                  .robloxNeedsMoreSafety ||
+                []
+              }
+            />
+
+            <ConnectionBreakdown
+              rows={
+                summary?.tallies
+                  .robloxConnection ||
+                []
+              }
+            />
+          </div>
+
+          <p className="mt-6 text-center text-xs text-zinc-600">
+            Results update
+            automatically. This
+            is an open community
+            poll and should not be
+            presented as a
+            nationally
+            representative
+            scientific survey.
           </p>
         </div>
       </main>
@@ -680,74 +1574,185 @@ export default function CommunitySurveyAdminPage() {
   }
 
   return (
-    <main className="min-h-screen w-full max-w-full overflow-x-hidden bg-[#060913] text-white">
-      <div className="grid min-h-screen w-full max-w-full overflow-x-hidden lg:grid-cols-[290px_minmax(0,1fr)]">
+    <main className="min-h-screen w-full overflow-x-hidden bg-[#060913] text-white">
+      <div className="grid min-h-screen lg:grid-cols-[290px_minmax(0,1fr)]">
         <AdminSidebar
           active="admin_community_survey"
-          sidebarOpen={sidebarOpen}
-          onCloseSidebar={() => setSidebarOpen(false)}
-          onNavigate={(path) => router.push(path)}
-          onSignOut={handleSignOut}
-          displayName={displayName}
+          sidebarOpen={
+            sidebarOpen
+          }
+          onCloseSidebar={() =>
+            setSidebarOpen(
+              false
+            )
+          }
+          onNavigate={(
+            path
+          ) =>
+            router.push(
+              path
+            )
+          }
+          onSignOut={
+            handleSignOut
+          }
+          displayName={
+            displayName
+          }
           email={user.email}
         />
 
-        <section className="min-w-0 w-full max-w-full overflow-x-hidden bg-zinc-900 px-4 py-5 md:px-10 md:py-8 xl:px-14">
+        <section className="min-w-0 bg-zinc-900 px-4 py-5 md:px-10 md:py-8 xl:px-14">
           <div className="mb-5 flex items-center gap-3 lg:hidden">
             <button
               type="button"
-              onClick={() => setSidebarOpen(true)}
-              className="cursor-pointer bg-zinc-900 px-3 py-2 text-sm text-white"
-              style={{ borderRadius: 8 }}
+              onClick={() =>
+                setSidebarOpen(
+                  true
+                )
+              }
+              className="cursor-pointer bg-zinc-800 px-3 py-2 text-sm text-white"
+              style={{
+                borderRadius: 8,
+              }}
             >
               ☰
             </button>
 
-            <p className="text-2xl font-semibold leading-none text-white">
+            <p className="text-xl font-semibold">
               Community Survey
             </p>
           </div>
 
-          <div className="mb-6">
-            <h1 className="text-2xl font-semibold text-white">
-              Community Survey
-            </h1>
+          <div className="mb-6 flex flex-wrap items-start justify-between gap-5">
+            <div>
+              <h1 className="text-2xl font-semibold text-white">
+                Roblox Ban
+                Community Survey
+              </h1>
 
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-400">
-              Review Roblox community responses, exclude
-              suspicious or unusable submissions, and view
-              objective findings from responses marked Valid.
-            </p>
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-400">
+                Live results for
+                the upcoming FRDA
+                Discussions episode.
+              </p>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+
+                <span>
+                  Live updates every
+                  4 seconds
+                </span>
+
+                {lastUpdated ? (
+                  <>
+                    <span>
+                      •
+                    </span>
+
+                    <span>
+                      Last updated{" "}
+                      {lastUpdated.toLocaleTimeString(
+                        [],
+                        {
+                          hour:
+                            "numeric",
+
+                          minute:
+                            "2-digit",
+
+                          second:
+                            "2-digit",
+                        }
+                      )}
+                    </span>
+                  </>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={
+                  togglePollState
+                }
+                disabled={
+                  changingPollState
+                }
+                className={`cursor-pointer border px-5 py-3 text-sm font-semibold transition disabled:cursor-wait disabled:opacity-60 ${pollOpen
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/15"
+                  : "border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/15"
+                  }`}
+                style={{
+                  borderRadius: 7,
+                }}
+              >
+                {changingPollState
+                  ? "Updating..."
+                  : pollOpen
+                    ? "● Poll Open"
+                    : "● Poll Closed"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setPresentationMode(
+                    true
+                  )
+                }
+                className="cursor-pointer bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-500"
+                style={{
+                  borderRadius: 7,
+                }}
+              >
+                Presentation Mode
+              </button>
+            </div>
           </div>
 
           <div className="mb-6 flex gap-2 border-b border-zinc-800">
             <button
               type="button"
-              onClick={() => setActiveTab("responses")}
-              className={`cursor-pointer border-b-2 px-4 py-3 text-sm font-semibold transition ${activeTab === "responses"
+              onClick={() =>
+                setActiveTab(
+                  "live"
+                )
+              }
+              className={`cursor-pointer border-b-2 px-4 py-3 text-sm font-semibold transition ${activeTab ===
+                "live"
+                ? "border-blue-400 text-blue-300"
+                : "border-transparent text-zinc-400 hover:text-white"
+                }`}
+            >
+              Live Results
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setActiveTab(
+                  "responses"
+                )
+              }
+              className={`cursor-pointer border-b-2 px-4 py-3 text-sm font-semibold transition ${activeTab ===
+                "responses"
                 ? "border-blue-400 text-blue-300"
                 : "border-transparent text-zinc-400 hover:text-white"
                 }`}
             >
               Responses
             </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("findings")}
-              className={`cursor-pointer border-b-2 px-4 py-3 text-sm font-semibold transition ${activeTab === "findings"
-                ? "border-blue-400 text-blue-300"
-                : "border-transparent text-zinc-400 hover:text-white"
-                }`}
-            >
-              Findings
-            </button>
           </div>
 
           {errorMessage ? (
             <div
-              className="mb-6 border border-red-500/25 bg-red-500/10 p-4 text-sm leading-6 text-red-200"
-              style={{ borderRadius: 8 }}
+              className="mb-6 border border-red-500/25 bg-red-500/10 p-4 text-sm text-red-200"
+              style={{
+                borderRadius: 8,
+              }}
             >
               {errorMessage}
             </div>
@@ -756,374 +1761,471 @@ export default function CommunitySurveyAdminPage() {
           {loading ? (
             <div
               className="border border-zinc-800 bg-zinc-950/35 p-6 text-sm text-zinc-400"
-              style={{ borderRadius: 8 }}
+              style={{
+                borderRadius: 8,
+              }}
             >
-              Loading survey responses...
+              Loading survey
+              results...
             </div>
-          ) : activeTab === "responses" ? (
-            <div className="space-y-5">
-              <div className="grid grid-cols-2 gap-3 xl:grid-cols-5 xl:gap-4">
-                <StatCard
-                  label="Total"
-                  value={summary?.statusCounts.total || 0}
-                />
+          ) : activeTab ===
+            "live" ? (
+            <div className="space-y-6">
+              <div className="grid gap-4 sm:grid-cols-3">
+                {[
+                  {
+                    label:
+                      "Total Responses",
 
-                <StatCard
-                  label="New"
-                  value={summary?.statusCounts.new || 0}
-                />
+                    value:
+                      summary
+                        ?.statusCounts
+                        .total ||
+                      0,
+                  },
 
-                <StatCard
-                  label="Valid"
-                  value={summary?.statusCounts.valid || 0}
-                />
+                  {
+                    label:
+                      "Counted",
 
-                <StatCard
-                  label="Needs Review"
-                  value={summary?.statusCounts.needsReview || 0}
-                />
+                    value:
+                      summary
+                        ?.statusCounts
+                        .valid ||
+                      0,
+                  },
 
-                <StatCard
-                  label="Excluded"
-                  value={summary?.statusCounts.excluded || 0}
-                />
+                  {
+                    label:
+                      "Excluded",
+
+                    value:
+                      summary
+                        ?.statusCounts
+                        .excluded ||
+                      0,
+                  },
+                ].map(
+                  (item) => (
+                    <div
+                      key={
+                        item.label
+                      }
+                      className="border border-zinc-800 bg-zinc-950/35 p-5"
+                      style={{
+                        borderRadius: 8,
+                      }}
+                    >
+                      <p className="text-xs font-medium uppercase tracking-[0.14em] text-zinc-500">
+                        {
+                          item.label
+                        }
+                      </p>
+
+                      <p className="mt-3 text-3xl font-semibold text-white">
+                        {item.value.toLocaleString()}
+                      </p>
+                    </div>
+                  )
+                )}
               </div>
 
-              <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_220px]">
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(event) =>
-                    setSearch(event.target.value)
+              <VerticalPollChart
+                rows={
+                  summary?.tallies
+                    .banPosition ||
+                  []
+                }
+              />
+
+              <div className="grid gap-6 xl:grid-cols-2">
+                <SafetyChart
+                  rows={
+                    summary?.tallies
+                      .robloxNeedsMoreSafety ||
+                    []
                   }
-                  placeholder="Search names, aliases, contact details, or written answers"
-                  className="w-full border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-500 focus:border-blue-500"
-                  style={{ borderRadius: 8 }}
                 />
 
-                <select
-                  value={statusFilter}
-                  onChange={(event) =>
-                    setStatusFilter(
-                      event.target.value as
-                      | ReviewStatus
-                      | "all"
-                    )
+                <ConnectionBreakdown
+                  rows={
+                    summary?.tallies
+                      .robloxConnection ||
+                    []
                   }
-                  className="w-full border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm text-white outline-none"
-                  style={{ borderRadius: 8 }}
-                >
-                  <option value="all">All statuses</option>
-                  <option value="new">New</option>
-                  <option value="valid">Valid</option>
-                  <option value="needs_review">
-                    Needs Review
-                  </option>
-                  <option value="excluded">Excluded</option>
-                </select>
+                />
               </div>
 
               <div
-                className="hidden overflow-hidden border border-zinc-700 bg-zinc-900/85 md:block"
-                style={{ borderRadius: 12 }}
+                className="border border-zinc-800 bg-zinc-950/25 p-5"
+                style={{
+                  borderRadius: 8,
+                }}
+              >
+                <h2 className="text-base font-semibold text-white">
+                  A note for the
+                  livestream
+                </h2>
+
+                <p className="mt-3 max-w-4xl text-sm leading-7 text-zinc-400">
+                  These are responses
+                  to an open FRDA
+                  community poll.
+                  They can be used to
+                  discuss the views
+                  submitted by
+                  respondents, but
+                  should not be
+                  described as a
+                  nationally
+                  representative or
+                  scientific measure
+                  of Philippine public
+                  opinion.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {loadingResponses ? (
+                <div
+                  className="border border-zinc-800 bg-zinc-950/35 p-5 text-sm text-zinc-400"
+                  style={{
+                    borderRadius: 8,
+                  }}
+                >
+                  Loading individual
+                  responses...
+                </div>
+              ) : null}
+
+              <div
+                className="overflow-hidden border border-zinc-700 bg-zinc-900/85"
+                style={{
+                  borderRadius: 12,
+                }}
               >
                 <div className="overflow-x-auto">
                   <table className="min-w-full text-left">
                     <thead className="border-b border-zinc-800 bg-zinc-950/35">
                       <tr className="text-[11px] uppercase tracking-wide text-zinc-400">
-                        <th className="px-4 py-3">Respondent</th>
                         <th className="px-4 py-3">
-                          Roblox Background
+                          Respondent
                         </th>
-                        <th className="px-4 py-3 text-center">
+
+                        <th className="px-4 py-3">
+                          Connection
+                        </th>
+
+                        <th className="px-4 py-3">
+                          Position
+                        </th>
+
+                        <th className="px-4 py-3">
+                          Safety
+                        </th>
+
+                        <th className="px-4 py-3">
                           Submitted
                         </th>
+
                         <th className="px-4 py-3 text-center">
-                          Status
+                          Connection Use
                         </th>
+
                         <th className="px-4 py-3 text-center">
-                          Flags
-                        </th>
-                        <th className="px-4 py-3 text-center">
-                          Action
+                          Counted
                         </th>
                       </tr>
                     </thead>
 
                     <tbody>
-                      {filteredResponses.length === 0 ? (
+                      {responses.length ===
+                        0 ? (
                         <tr>
                           <td
-                            colSpan={6}
+                            colSpan={7}
                             className="px-4 py-7 text-sm text-zinc-400"
                           >
-                            No matching survey responses found.
+                            No survey
+                            responses yet.
                           </td>
                         </tr>
                       ) : (
-                        filteredResponses.map((response) => (
-                          <tr
-                            key={response.id}
-                            className="border-b border-zinc-800/80 text-sm last:border-b-0"
-                          >
-                            <td className="px-4 py-4">
-                              <p className="font-medium text-white">
-                                {response.displayIdentity}
-                              </p>
-
-                              {response.contactInfo ? (
-                                <p className="mt-1 max-w-[240px] truncate text-xs text-zinc-500">
-                                  {response.contactInfo}
-                                </p>
-                              ) : null}
-                            </td>
-
-                            <td className="px-4 py-4 text-zinc-300">
-                              {mapValues(
-                                response.robloxExperience,
-                                EXPERIENCE_LABELS
-                              )
-                                .slice(0, 2)
-                                .join(", ") || "—"}
-
-                              {response.robloxExperience.length >
-                                2 ? (
-                                <span className="text-zinc-500">
-                                  {" "}
-                                  +{response.robloxExperience.length - 2}
-                                </span>
-                              ) : null}
-                            </td>
-
-                            <td className="px-4 py-4 text-center text-zinc-300">
-                              {formatDate(response.createdAt)}
-                            </td>
-
-                            <td className="px-4 py-4 text-center">
-                              <span
-                                className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide ${getStatusClass(
-                                  response.reviewStatus
-                                )}`}
-                              >
-                                {getStatusLabel(
-                                  response.reviewStatus
-                                )}
-                              </span>
-                            </td>
-
-                            <td className="px-4 py-4 text-center">
-                              {response.suspicious ? (
-                                <span className="text-xs font-medium text-amber-300">
-                                  Suspicious
-                                </span>
-                              ) : (
-                                <span className="text-xs text-zinc-600">
-                                  None
-                                </span>
-                              )}
-                            </td>
-
-                            <td className="px-4 py-4 text-center">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openResponse(response)
+                        responses.map(
+                          (
+                            response
+                          ) => (
+                            <tr
+                              key={
+                                response.id
+                              }
+                              onClick={() =>
+                                openResponse(
+                                  response
+                                )
+                              }
+                              className="cursor-pointer border-b border-zinc-800/80 text-sm transition hover:bg-white/[0.035] last:border-b-0"
+                            >
+                              <td className="px-4 py-4 font-semibold text-white">
+                                {
+                                  response.displayIdentity
                                 }
-                                className="cursor-pointer border border-zinc-600 bg-zinc-800 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-700"
-                                style={{ borderRadius: 7 }}
+                              </td>
+
+                              <td className="px-4 py-4 text-zinc-300">
+                                {response.robloxConnection ===
+                                  "other" &&
+                                  response.robloxConnectionOther
+                                  ? response.robloxConnectionOther
+                                  : CONNECTION_LABELS[
+                                  response.robloxConnection
+                                  ] ||
+                                  "—"}
+                              </td>
+
+                              <td className="px-4 py-4 text-zinc-300">
+                                {BAN_LABELS[
+                                  response.banPosition
+                                ] ||
+                                  "—"}
+                              </td>
+
+                              <td className="px-4 py-4 text-zinc-300">
+                                {SAFETY_LABELS[
+                                  response.robloxNeedsMoreSafety
+                                ] ||
+                                  "—"}
+                              </td>
+
+                              <td className="px-4 py-4 text-zinc-400">
+                                {formatDate(
+                                  response.createdAt
+                                )}
+                              </td>
+
+                              <td
+                                className="px-4 py-4 text-center"
+                                onClick={(
+                                  event
+                                ) =>
+                                  event.stopPropagation()
+                                }
                               >
-                                Review
-                              </button>
-                            </td>
-                          </tr>
-                        ))
+                                <div className="flex items-center justify-center gap-2">
+                                  <span className="whitespace-nowrap text-xs font-semibold text-zinc-300">
+                                    {
+                                      response.connectionSubmittedResponses
+                                    }
+                                    {" / "}
+                                    {
+                                      response.connectionAllowedResponses
+                                    }
+                                  </span>
+
+                                  <select
+                                    value={
+                                      response.connectionAllowedResponses
+                                    }
+                                    onChange={(
+                                      event
+                                    ) =>
+                                      updateConnectionAllowance(
+                                        response,
+                                        Number(
+                                          event.target.value
+                                        )
+                                      )
+                                    }
+                                    disabled={
+                                      !response.connectionFingerprint
+                                    }
+                                    className="cursor-pointer border border-zinc-700 bg-zinc-950 px-2 py-1.5 text-xs text-white outline-none disabled:cursor-not-allowed disabled:opacity-40"
+                                    style={{
+                                      borderRadius: 6,
+                                    }}
+                                    aria-label="Responses allowed from this connection"
+                                  >
+                                    {[1, 2, 3, 4, 5]
+                                      .filter(
+                                        (
+                                          value
+                                        ) =>
+                                          value >=
+                                          response.connectionSubmittedResponses
+                                      )
+                                      .map(
+                                        (
+                                          value
+                                        ) => (
+                                          <option
+                                            key={
+                                              value
+                                            }
+                                            value={
+                                              value
+                                            }
+                                          >
+                                            {
+                                              value
+                                            }
+                                          </option>
+                                        )
+                                      )}
+                                  </select>
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-4 text-center">
+                                <div className="flex flex-col items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={(
+                                      event
+                                    ) => {
+                                      event.stopPropagation();
+
+                                      toggleResponseStatus(
+                                        response
+                                      );
+                                    }}
+                                    aria-label={
+                                      response.reviewStatus ===
+                                        "valid"
+                                        ? "Exclude response"
+                                        : "Count response"
+                                    }
+                                    aria-pressed={
+                                      response.reviewStatus ===
+                                      "valid"
+                                    }
+                                    className={`relative h-7 w-12 cursor-pointer rounded-full transition ${response.reviewStatus ===
+                                        "valid"
+                                        ? "bg-blue-500"
+                                        : "bg-zinc-700"
+                                      }`}
+                                  >
+                                    <span
+                                      className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all duration-200 ${response.reviewStatus ===
+                                          "valid"
+                                          ? "left-6"
+                                          : "left-1"
+                                        }`}
+                                    />
+                                  </button>
+
+                                  <span
+                                    className={`text-[10px] font-semibold uppercase tracking-wide ${response.reviewStatus ===
+                                        "valid"
+                                        ? "text-blue-300"
+                                        : "text-zinc-500"
+                                      }`}
+                                  >
+                                    {response.reviewStatus ===
+                                      "valid"
+                                      ? "Counted"
+                                      : "Excluded"}
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        )
                       )}
                     </tbody>
                   </table>
                 </div>
               </div>
 
-              <div className="space-y-4 md:hidden">
-                {filteredResponses.length === 0 ? (
-                  <div
-                    className="border border-zinc-700 bg-zinc-900/85 p-4 text-sm text-zinc-400"
-                    style={{ borderRadius: 12 }}
-                  >
-                    No matching survey responses found.
-                  </div>
-                ) : (
-                  filteredResponses.map((response) => (
-                    <div
-                      key={response.id}
-                      className="border border-zinc-700 bg-zinc-900/85 p-4"
-                      style={{ borderRadius: 12 }}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-base font-semibold text-white">
-                            {response.displayIdentity}
-                          </p>
+              <div>
+                <div className="mb-4">
+                  <h2 className="text-lg font-semibold text-white">
+                    Written
+                    Responses
+                  </h2>
 
-                          <p className="mt-1 text-xs text-zinc-500">
-                            {formatDate(response.createdAt)}
-                          </p>
-                        </div>
-
-                        <span
-                          className={`shrink-0 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide ${getStatusClass(
-                            response.reviewStatus
-                          )}`}
-                        >
-                          {getStatusLabel(
-                            response.reviewStatus
-                          )}
-                        </span>
-                      </div>
-
-                      <p className="mt-4 text-sm leading-6 text-zinc-300">
-                        {mapValues(
-                          response.robloxExperience,
-                          EXPERIENCE_LABELS
-                        )
-                          .slice(0, 2)
-                          .join(", ") || "No background listed"}
-                      </p>
-
-                      {response.suspicious ? (
-                        <p className="mt-3 text-xs font-medium text-amber-300">
-                          This response has an automatic flag.
-                        </p>
-                      ) : null}
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          openResponse(response)
-                        }
-                        className="mt-4 w-full cursor-pointer border border-zinc-600 bg-zinc-800 px-4 py-3 text-sm font-medium text-white transition hover:bg-zinc-700"
-                        style={{ borderRadius: 7 }}
-                      >
-                        Review Response
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
-                <StatCard
-                  label="Valid Responses"
-                  value={summary?.statusCounts.valid || 0}
-                  note="Counted in the findings below."
-                />
-
-                <StatCard
-                  label="Under Review"
-                  value={
-                    (summary?.statusCounts.new || 0) +
-                    (summary?.statusCounts.needsReview || 0)
-                  }
-                  note="Not included yet."
-                />
-
-                <StatCard
-                  label="Excluded"
-                  value={summary?.statusCounts.excluded || 0}
-                  note="Removed from findings."
-                />
-
-                <StatCard
-                  label="Auto-Flagged"
-                  value={summary?.statusCounts.suspicious || 0}
-                  note="May still be valid."
-                />
-              </div>
-
-              {(summary?.statusCounts.valid || 0) === 0 ? (
-                <div
-                  className="border border-amber-500/20 bg-amber-500/10 p-5 text-sm leading-6 text-amber-200"
-                  style={{ borderRadius: 8 }}
-                >
-                  No responses have been marked Valid yet.
-                  Review submissions in the Responses tab and
-                  mark legitimate entries as Valid before using
-                  these findings.
+                  <p className="mt-1 text-sm text-zinc-500">
+                    Useful comments
+                    Tanjiro may want
+                    to reference
+                    during the
+                    discussion.
+                  </p>
                 </div>
-              ) : null}
 
-              <div className="grid gap-6 xl:grid-cols-2">
-                <TallyList
-                  title="Respondent Background"
-                  rows={
-                    summary?.tallies.robloxExperience || []
-                  }
-                  labels={EXPERIENCE_LABELS}
-                  emptyText="No valid respondent background data yet."
-                  note="Respondents may select more than one option."
-                />
+                <div className="space-y-4">
+                  {writtenResponses.length ===
+                    0 ? (
+                    <div
+                      className="border border-zinc-800 bg-zinc-950/30 p-5 text-sm text-zinc-500"
+                      style={{
+                        borderRadius: 8,
+                      }}
+                    >
+                      No written
+                      responses yet.
+                    </div>
+                  ) : (
+                    writtenResponses.map(
+                      (
+                        response
+                      ) => (
+                        <button
+                          type="button"
+                          key={
+                            response.id
+                          }
+                          onClick={() =>
+                            openResponse(
+                              response
+                            )
+                          }
+                          className="block w-full cursor-pointer border border-zinc-800 bg-zinc-950/30 p-5 text-left transition hover:border-zinc-700 hover:bg-zinc-950/45"
+                          style={{
+                            borderRadius: 8,
+                          }}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <p className="font-medium text-white">
+                              {
+                                response.displayIdentity
+                              }
+                            </p>
 
-                <TallyList
-                  title="Main Risks to Younger Users"
-                  rows={
-                    summary?.tallies.childSafetyRisks || []
-                  }
-                  labels={RISK_LABELS}
-                  emptyText="No valid risk selections yet."
-                  note="Respondents were asked to choose up to three."
-                />
+                            <p className="text-xs text-zinc-600">
+                              {BAN_LABELS[
+                                response.banPosition
+                              ] ||
+                                response.banPosition}
+                            </p>
+                          </div>
 
-                <TallyList
-                  title="What Creators Can Realistically Do"
-                  rows={
-                    summary?.tallies.creatorActions || []
-                  }
-                  labels={CREATOR_ACTION_LABELS}
-                  emptyText="No valid creator-action selections yet."
-                  note="Respondents may select more than one option."
-                />
+                          {response.mainReason ? (
+                            <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-zinc-300">
+                              {
+                                response.mainReason
+                              }
+                            </p>
+                          ) : null}
 
-                <TallyList
-                  title="What Mainly Requires Roblox-Level Action"
-                  rows={
-                    summary?.tallies
-                      .robloxResponsibilities || []
-                  }
-                  labels={ROBLOX_RESPONSIBILITY_LABELS}
-                  emptyText="No valid Roblox-responsibility selections yet."
-                  note="Respondents may select more than one option."
-                />
+                          {response.safetyImprovement ? (
+                            <p className="mt-3 whitespace-pre-wrap border-t border-zinc-800 pt-3 text-sm leading-6 text-zinc-400">
+                              <span className="font-medium text-zinc-300">
+                                Safety
+                                suggestion
+                                —{" "}
+                              </span>
 
-                <TallyList
-                  title="Could Safety Measures Have Loopholes?"
-                  rows={
-                    summary?.tallies
-                      .safetyLoopholeAnswers || []
-                  }
-                  labels={LOOPHOLE_LABELS}
-                  emptyText="No valid loophole answers yet."
-                />
-              </div>
-
-              <div
-                className="border border-zinc-800 bg-zinc-950/25 p-5"
-                style={{ borderRadius: 8 }}
-              >
-                <h2 className="text-base font-semibold text-white">
-                  How to Use These Findings
-                </h2>
-
-                <p className="mt-3 max-w-4xl text-sm leading-7 text-zinc-400">
-                  These results come from a rapid community
-                  consultation and should not be described as a
-                  nationally representative or scientific survey.
-                  Use the counts to identify recurring views,
-                  practical implementation concerns, and ideas
-                  worth examining further. The written answers
-                  should still be reviewed for context before
-                  quoting or summarizing them.
-                </p>
+                              {
+                                response.safetyImprovement
+                              }
+                            </p>
+                          ) : null}
+                        </button>
+                      )
+                    )
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -1132,300 +2234,197 @@ export default function CommunitySurveyAdminPage() {
 
       {selectedResponse ? (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-black/75 p-4">
-          <div className="flex min-h-full items-start justify-center py-6">
+          <div className="flex min-h-full items-center justify-center py-6">
             <div
-              className="flex h-[min(90vh,900px)] w-full max-w-4xl flex-col overflow-hidden border border-zinc-800 bg-zinc-900 shadow-[0_24px_70px_rgba(0,0,0,0.5)]"
-              style={{ borderRadius: 12 }}
+              className="w-full max-w-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-[0_24px_70px_rgba(0,0,0,0.5)]"
+              style={{
+                borderRadius: 12,
+              }}
             >
-              <div className="border-b border-zinc-800 px-5 py-4 sm:px-6">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <h2 className="truncate text-xl font-semibold text-white">
-                      {selectedResponse.displayIdentity}
-                    </h2>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-semibold text-white">
+                    {
+                      selectedResponse.displayIdentity
+                    }
+                  </h2>
 
-                    <p className="mt-1 text-sm text-zinc-400">
-                      Submitted{" "}
-                      {formatDate(selectedResponse.createdAt)}
-                    </p>
+                  <p className="mt-1 text-sm text-zinc-500">
+                    {formatDate(
+                      selectedResponse.createdAt
+                    )}
+                  </p>
+                </div>
 
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <span
-                        className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide ${getStatusClass(
-                          selectedResponse.reviewStatus
-                        )}`}
-                      >
-                        {getStatusLabel(
-                          selectedResponse.reviewStatus
-                        )}
-                      </span>
+                <button
+                  type="button"
+                  onClick={
+                    closeResponse
+                  }
+                  className="flex h-9 w-9 cursor-pointer items-center justify-center border border-zinc-700 bg-zinc-950 text-xl text-white"
+                  style={{
+                    borderRadius: 7,
+                  }}
+                >
+                  ×
+                </button>
+              </div>
 
-                      {selectedResponse.suspicious ? (
-                        <span className="inline-flex rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide text-amber-300">
-                          Auto-flagged
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
+              <div className="mt-6 space-y-5 text-sm">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                    Connection
+                  </p>
 
-                  <button
-                    type="button"
-                    onClick={closeResponse}
-                    disabled={savingReview}
-                    className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center border border-zinc-700 bg-zinc-950 text-xl text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
-                    style={{ borderRadius: 8 }}
-                    aria-label="Close response"
-                  >
-                    ×
-                  </button>
+                  <p className="mt-2 text-zinc-200">
+                    {selectedResponse.robloxConnection ===
+                      "other" &&
+                      selectedResponse.robloxConnectionOther
+                      ? selectedResponse.robloxConnectionOther
+                      : CONNECTION_LABELS[
+                      selectedResponse.robloxConnection
+                      ] ||
+                      "—"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                    Ban position
+                  </p>
+
+                  <p className="mt-2 text-zinc-200">
+                    {BAN_LABELS[
+                      selectedResponse.banPosition
+                    ] ||
+                      "—"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                    Main reason
+                  </p>
+
+                  <p className="mt-2 whitespace-pre-wrap leading-6 text-zinc-200">
+                    {selectedResponse.mainReason ||
+                      "—"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                    Does Roblox need
+                    to do more for
+                    safety?
+                  </p>
+
+                  <p className="mt-2 text-zinc-200">
+                    {SAFETY_LABELS[
+                      selectedResponse.robloxNeedsMoreSafety
+                    ] ||
+                      "—"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                    Safety
+                    improvement
+                  </p>
+
+                  <p className="mt-2 whitespace-pre-wrap leading-6 text-zinc-200">
+                    {selectedResponse.safetyImprovement ||
+                      "—"}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+                    Completion time
+                  </p>
+
+                  <p className="mt-2 text-zinc-200">
+                    {formatDuration(
+                      selectedResponse.formCompletionTimeMs
+                    )}
+                  </p>
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
-                <div className="space-y-6">
-                  <DetailSection title="Respondent Information">
-                    <DetailRow label="Name">
-                      {selectedResponse.name || "Anonymous"}
-                    </DetailRow>
+              <div className="mt-7 border-t border-zinc-800 pt-6">
+                <label className="mb-2 block text-xs font-medium uppercase tracking-wide text-zinc-500">
+                  Count this response?
+                </label>
 
-                    <DetailRow label="Roblox Username or Alias">
-                      {selectedResponse.robloxAlias || "—"}
-                    </DetailRow>
+                <select
+                  value={
+                    reviewStatus
+                  }
+                  onChange={(
+                    event
+                  ) =>
+                    setReviewStatus(
+                      event.target
+                        .value as ReviewStatus
+                    )
+                  }
+                  className="w-full border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm text-white outline-none"
+                  style={{
+                    borderRadius: 8,
+                  }}
+                >
+                  <option value="valid">
+                    Counted
+                  </option>
 
-                    <DetailRow label="Contact Information">
-                      {selectedResponse.contactInfo || "—"}
-                    </DetailRow>
+                  <option value="excluded">
+                    Excluded
+                  </option>
+                </select>
 
-                    <DetailRow label="May FRDA Contact Them?">
-                      {selectedResponse.contactPermission
-                        ? "Yes"
-                        : "No"}
-                    </DetailRow>
+                <label className="mb-2 mt-5 block text-xs font-medium uppercase tracking-wide text-zinc-500">
+                  Internal note
+                </label>
 
-                    <DetailRow label="Credit Preference">
-                      {selectedResponse.creditPreference ===
-                        "name"
-                        ? "Use their name"
-                        : selectedResponse.creditPreference ===
-                          "alias"
-                          ? "Use their Roblox alias"
-                          : "Keep anonymous"}
-                    </DetailRow>
-                  </DetailSection>
+                <textarea
+                  value={
+                    reviewNote
+                  }
+                  onChange={(
+                    event
+                  ) =>
+                    setReviewNote(
+                      event.target
+                        .value
+                    )
+                  }
+                  rows={3}
+                  maxLength={2000}
+                  placeholder="Optional"
+                  className="w-full resize-y border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm leading-6 text-white outline-none placeholder:text-zinc-600"
+                  style={{
+                    borderRadius: 8,
+                  }}
+                />
 
-                  <DetailSection title="Roblox Background">
-                    <DetailRow label="Selected Background">
-                      {mapValues(
-                        selectedResponse.robloxExperience,
-                        EXPERIENCE_LABELS
-                      ).join("\n") || "—"}
-                    </DetailRow>
-
-                    <DetailRow label="Other Background">
-                      {selectedResponse.robloxExperienceOther ||
-                        "—"}
-                    </DetailRow>
-                  </DetailSection>
-
-                  <DetailSection title="Risks to Younger Users">
-                    <DetailRow label="Selected Risks">
-                      {mapValues(
-                        selectedResponse.childSafetyRisks,
-                        RISK_LABELS
-                      ).join("\n") || "—"}
-                    </DetailRow>
-
-                    <DetailRow label="Other Risk">
-                      {selectedResponse.childSafetyRisksOther ||
-                        "—"}
-                    </DetailRow>
-
-                    <DetailRow label="Situation or Pattern to Examine">
-                      {selectedResponse.riskPatternNotes || "—"}
-                    </DetailRow>
-                  </DetailSection>
-
-                  <DetailSection title="Creator Responsibilities">
-                    <DetailRow label="Selected Creator Actions">
-                      {mapValues(
-                        selectedResponse.creatorActions,
-                        CREATOR_ACTION_LABELS
-                      ).join("\n") || "—"}
-                    </DetailRow>
-
-                    <DetailRow label="Other Creator Action">
-                      {selectedResponse.creatorActionsOther ||
-                        "—"}
-                    </DetailRow>
-                  </DetailSection>
-
-                  <DetailSection title="Roblox-Level Responsibilities">
-                    <DetailRow label="Selected Roblox Responsibilities">
-                      {mapValues(
-                        selectedResponse.robloxResponsibilities,
-                        ROBLOX_RESPONSIBILITY_LABELS
-                      ).join("\n") || "—"}
-                    </DetailRow>
-
-                    <DetailRow label="Other Roblox Responsibility">
-                      {selectedResponse
-                        .robloxResponsibilitiesOther || "—"}
-                    </DetailRow>
-                  </DetailSection>
-
-                  <DetailSection title="Possible Loopholes and Improvements">
-                    <DetailRow label="Could a Safety Measure Have a Loophole?">
-                      {LOOPHOLE_LABELS[
-                        selectedResponse.hasSafetyLoophole
-                      ] ||
-                        selectedResponse.hasSafetyLoophole ||
-                        "—"}
-                    </DetailRow>
-
-                    <DetailRow label="Possible Loophole or Unintended Problem">
-                      {selectedResponse.safetyLoopholeDetails ||
-                        "—"}
-                    </DetailRow>
-
-                    <DetailRow label="Idea to Make It Work Better">
-                      {selectedResponse.safetyImprovementIdea ||
-                        "—"}
-                    </DetailRow>
-                  </DetailSection>
-
-                  <DetailSection title="Proposed Solutions">
-                    <DetailRow label="One Practical Action">
-                      {selectedResponse.practicalSolution || "—"}
-                    </DetailRow>
-
-                    <DetailRow label="Additional Insight">
-                      {selectedResponse.additionalInsight || "—"}
-                    </DetailRow>
-                  </DetailSection>
-
-                  <DetailSection title="Technical Review Information">
-                    <DetailRow label="Automatic Flag">
-                      {selectedResponse.suspicious
-                        ? "Yes"
-                        : "No"}
-                    </DetailRow>
-
-                    <DetailRow label="Flag Reasons">
-                      {selectedResponse.suspiciousReasons
-                        .length
-                        ? selectedResponse.suspiciousReasons.join(
-                          "\n"
-                        )
-                        : "None"}
-                    </DetailRow>
-
-                    <DetailRow label="Submissions From Same Technical Source in 24 Hours">
-                      {selectedResponse.submissionCountFromIp24Hours ||
-                        "—"}
-                    </DetailRow>
-
-                    <DetailRow label="Form Completion Time">
-                      {formatDuration(
-                        selectedResponse.formCompletionTimeMs
-                      )}
-                    </DetailRow>
-                  </DetailSection>
-
-                  <DetailSection title="Review Decision">
-                    <div className="grid gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
-                      <div>
-                        <label
-                          htmlFor="reviewStatus"
-                          className="mb-2 block text-xs font-medium uppercase tracking-wide text-zinc-500"
-                        >
-                          Status
-                        </label>
-
-                        <select
-                          id="reviewStatus"
-                          value={reviewStatus}
-                          onChange={(event) =>
-                            setReviewStatus(
-                              event.target.value as ReviewStatus
-                            )
-                          }
-                          className="w-full border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm text-white outline-none"
-                          style={{ borderRadius: 8 }}
-                        >
-                          <option value="new">New</option>
-                          <option value="valid">Valid</option>
-                          <option value="needs_review">
-                            Needs Review
-                          </option>
-                          <option value="excluded">
-                            Excluded
-                          </option>
-                        </select>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="reviewNote"
-                          className="mb-2 block text-xs font-medium uppercase tracking-wide text-zinc-500"
-                        >
-                          Internal Review Note
-                        </label>
-
-                        <textarea
-                          id="reviewNote"
-                          value={reviewNote}
-                          onChange={(event) =>
-                            setReviewNote(event.target.value)
-                          }
-                          rows={4}
-                          maxLength={2000}
-                          placeholder="Optional reason for the review decision"
-                          className="w-full resize-y border border-zinc-700 bg-zinc-950 px-4 py-3 text-sm leading-6 text-white outline-none placeholder:text-zinc-500 focus:border-blue-500"
-                          style={{ borderRadius: 8 }}
-                        />
-                      </div>
-                    </div>
-
-                    {selectedResponse.reviewedAt ? (
-                      <p className="mt-4 text-xs leading-5 text-zinc-500">
-                        Last reviewed by{" "}
-                        <span className="text-zinc-300">
-                          {selectedResponse.reviewedByName ||
-                            selectedResponse.reviewedByEmail ||
-                            "Unknown reviewer"}
-                        </span>{" "}
-                        on{" "}
-                        <span className="text-zinc-300">
-                          {formatDate(
-                            selectedResponse.reviewedAt
-                          )}
-                        </span>
-                      </p>
-                    ) : null}
-
-                    <div className="mt-5 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={saveReview}
-                        disabled={savingReview}
-                        className="inline-flex min-w-[150px] cursor-pointer items-center justify-center gap-2 bg-blue-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:cursor-wait disabled:opacity-70"
-                        style={{ borderRadius: 7 }}
-                      >
-                        {savingReview ? (
-                          <>
-                            <span
-                              className="h-4 w-4 animate-spin rounded-full border-2 border-white/35 border-t-white"
-                              aria-hidden="true"
-                            />
-                            Saving...
-                          </>
-                        ) : (
-                          "Save Review"
-                        )}
-                      </button>
-                    </div>
-                  </DetailSection>
-                </div>
+                <button
+                  type="button"
+                  onClick={
+                    saveReview
+                  }
+                  disabled={
+                    savingReview
+                  }
+                  className="mt-5 w-full cursor-pointer bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-500 disabled:cursor-wait disabled:opacity-70"
+                  style={{
+                    borderRadius: 7,
+                  }}
+                >
+                  {savingReview
+                    ? "Saving..."
+                    : "Save"}
+                </button>
               </div>
             </div>
           </div>
