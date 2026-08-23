@@ -185,6 +185,15 @@ export default function HomePage() {
                         >
                             {[
                                 {
+                                    title: "Local game developers oppose Roblox ban; want targeted measures",
+                                    href: "https://newsinfo.inquirer.net/2289926/local-game-developers-oppose-roblox-ban-want-targeted-measures",
+                                    source: "INQUIRER.net",
+                                    date: "August 22, 2026",
+                                    image: "/Inquirer.jpg",
+                                    description:
+                                        "INQUIRER.net published FRDA’s position opposing a blanket Roblox ban and calling for more targeted, evidence-based measures to address child safety concerns.",
+                                },
+                                {
                                     title: "Senate public hearing on child online safety",
                                     href: "https://www.youtube.com/watch?v=3oY-s7G3G2Q",
                                     source: "Senate of the Philippines",
