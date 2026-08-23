@@ -43,17 +43,11 @@ export default function ContactPage() {
                 </h2>
 
                 <p className="mt-4 text-sm leading-7 text-zinc-300">
-                  For general concerns, official communication, and direct
-                  coordination with FRDA leadership, please reach out to Daryll.
+                  For general concerns, please reach out to Daryll.
                 </p>
 
                 <div className="mt-5 space-y-3 text-sm leading-6 text-zinc-300">
-                  <div>
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-blue-200/65">
-                      Contact person
-                    </p>
-                    <p className="mt-0.5 text-zinc-200">Daryll "Berry" Pagsolingan</p>
-                  </div>
+                 
 
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-blue-200/65">
@@ -64,7 +58,7 @@ export default function ContactPage() {
                         href="mailto:official@frdaph.org"
                         className="block break-all text-blue-100/90 transition hover:text-white"
                       >
-                        official@frdaph.org
+                        communications@frdaph.org
                       </a>
                     </div>
                   </div>
@@ -103,7 +97,7 @@ export default function ContactPage() {
                       href="mailto:communications@frdaph.org"
                       className="mt-1 block break-all text-blue-100/90 transition hover:text-white"
                     >
-                      communications@frdaph.org
+                      chace@frdaph.org
                     </a>
                   </div>
                 </div>
