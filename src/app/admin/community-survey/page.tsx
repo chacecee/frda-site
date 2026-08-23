@@ -423,14 +423,14 @@ function SafetyChart({
       <div className="mt-7 grid items-center gap-8 sm:grid-cols-[220px_minmax(0,1fr)]">
         <div className="flex justify-center">
           <div
-            className="relative h-[200px] w-[200px] rounded-full shadow-[0_0_30px_rgba(59,130,246,0.10)] transition-all duration-700"
+            className="relative h-[200px] w-[200px] rounded-full shadow-[0_0_30px_rgba(34,211,238,0.12)] transition-all duration-700"
             style={{
               background:
                 total > 0
                   ? `conic-gradient(
-                      rgb(59 130 246) 0% ${yesEnd}%,
-                      rgb(99 102 241) ${yesEnd}% ${noEnd}%,
-                      rgb(82 82 91) ${noEnd}% 100%
+                      rgb(34 211 238) 0% ${yesEnd}%,
+                      rgb(168 85 247) ${yesEnd}% ${noEnd}%,
+                      rgb(100 116 139) ${noEnd}% 100%
                     )`
                   : "rgb(39 39 42)",
             }}
@@ -450,7 +450,7 @@ function SafetyChart({
         <div className="space-y-5">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="h-3.5 w-3.5 rounded-full bg-blue-500" />
+              <span className="h-3.5 w-3.5 rounded-full bg-cyan-400" />
 
               <span className="text-sm font-semibold text-zinc-200">
                 Yes
@@ -473,7 +473,7 @@ function SafetyChart({
 
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="h-3.5 w-3.5 rounded-full bg-indigo-500" />
+              <span className="h-3.5 w-3.5 rounded-full bg-purple-500" />
 
               <span className="text-sm font-semibold text-zinc-200">
                 No
@@ -496,7 +496,7 @@ function SafetyChart({
 
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="h-3.5 w-3.5 rounded-full bg-zinc-600" />
+              <span className="h-3.5 w-3.5 rounded-full bg-slate-500" />
 
               <span className="text-sm font-semibold text-zinc-200">
                 Unsure
