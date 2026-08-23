@@ -327,6 +327,76 @@ export default function HomePage() {
                 </div>
             </section>
 
+                        <section className="relative overflow-hidden bg-[#06132d] px-6 pb-28 pt-20 md:px-8 md:pb-46 md:pt-24">
+                <div className="pointer-events-none absolute inset-0">
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(236,72,153,0.08),transparent_34%)]" />
+                    <div className="absolute left-1/2 top-1/2 h-[320px] w-[640px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-blue-500/5 blur-3xl" />
+                </div>
+
+                <div className="relative mx-auto max-w-5xl">
+                    <div className="mx-auto mb-12 max-w-2xl text-center">
+                        <p className="text-xs font-semibold uppercase tracking-[0.22em] text-blue-200/70">
+                            Our partners
+                        </p>
+
+                        <h2 className="mt-3 text-3xl font-semibold text-white md:text-4xl">
+                            Working with people who support the community
+                        </h2>
+
+                        <p className="mx-auto mt-5 max-w-xl text-base leading-8 text-zinc-300">
+                            FRDA works with organizations and creator communities that can help
+                            Filipino Roblox developers gain visibility, connections, and new
+                            opportunities.
+                        </p>
+                    </div>
+
+                    <div className="mx-auto grid max-w-4xl overflow-hidden rounded-[8px] border border-white/10 bg-[#08111f] shadow-[0_18px_60px_rgba(0,0,0,0.24)] md:grid-cols-[0.75fr_1.25fr]">
+                        <div className="relative flex min-h-[280px] items-center justify-center overflow-hidden bg-[radial-gradient(circle_at_center,rgba(236,72,153,0.13),transparent_65%)] p-10 md:min-h-[340px]">
+                            <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(59,130,246,0.06),transparent_50%,rgba(236,72,153,0.06))]" />
+
+                            <img
+                                src="/SoulForge_small.png"
+                                alt="SoulForge"
+                                className="relative z-10 max-h-[220px] w-auto max-w-full object-contain drop-shadow-[0_0_24px_rgba(236,72,153,0.18)] md:max-h-[250px]"
+                            />
+                        </div>
+
+                        <div className="flex flex-col justify-center p-8 md:p-10">
+                            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-200/70">
+                                Official Creator Partner
+                            </p>
+
+                            <h3 className="mt-3 text-2xl font-semibold text-white">
+                                SoulForge
+                            </h3>
+
+                            <p className="mt-5 text-base leading-8 text-zinc-300">
+                                SoulForge is a community of streamers and content creators
+                                partnering with FRDA to discover, test, and potentially feature
+                                Filipino-made Roblox experiences.
+                            </p>
+
+                            <p className="mt-4 text-sm leading-7 text-zinc-400">
+                                Through the partnership, FRDA developers can put their work within
+                                reach of creators who are actively looking for local games and
+                                experiences to explore with their audiences.
+                            </p>
+
+                            <div className="mt-7">
+                                <a
+                                    href="https://www.facebook.com/SoulForge0"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex rounded-[5px] border border-blue-400/30 bg-blue-500/10 px-5 py-3 text-xs font-semibold uppercase tracking-[0.1em] text-blue-200 transition hover:bg-blue-500/20 hover:text-white"
+                                >
+                                    Visit SoulForge
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
             <section className="relative overflow-visible bg-[linear-gradient(180deg,#020409_0%,#04070d_100%)] px-6 py-6 md:px-8 md:py-8">
                 <div className="pointer-events-none absolute inset-0">
                     <div className="absolute inset-0 bg-[radial-gradient(circle_at_left,rgba(37,99,235,0.12),transparent_30%)]" />
